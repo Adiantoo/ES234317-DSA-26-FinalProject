@@ -59,6 +59,12 @@ public final class Maze {
     /** Legal destinations one move from an open cell. */
     public List<Cell> neighbours(Cell p) {
         // TODO A: choose a fixed direction order, filter via open(), and document it.
-        return List.of();
+        // Directions: North, South, East, West
+        return List.of(
+            p.offset(-1, 0), // North
+            p.offset(1, 0),  // South
+            p.offset(0, 1),  // East
+            p.offset(0, -1)  // West
+        ).stream().filter(this::open).toList();
     }
 }
