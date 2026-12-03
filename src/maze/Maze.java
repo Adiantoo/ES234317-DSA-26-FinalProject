@@ -60,6 +60,7 @@ public final class Maze {
     public List<Cell> neighbours(Cell p) {
         // TODO A: choose a fixed direction order, filter via open(), and document it.
         // Directions: North, South, East, West
+    if (!open(p)) return List.of(); 
         return List.of(
             p.offset(-1, 0), // North
             p.offset(1, 0),  // South
