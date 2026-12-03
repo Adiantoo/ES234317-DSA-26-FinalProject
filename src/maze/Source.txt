@@ -6,3 +6,4 @@ src/maze/MazeApp.java
 src/maze/PathFinder.java
 src/maze/PixelFont.java
 test/maze/Checks.java
+src/maze/SoundEffects.java

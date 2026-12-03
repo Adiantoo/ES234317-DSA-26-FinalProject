@@ -186,21 +186,41 @@ public final class MazeApp extends JPanel {
         getActionMap().put(name, action);
     }
 
-    /** Tombol arah, panah keyboard, dan WASD menjalankan Action yang sama. */
-    private void direction(JPanel bar, String label, char icon, int dr, int dc, String arrowKey, String letterKey) {
-        Action action = new AbstractAction(label) {
-            public void actionPerformed(ActionEvent event) {
-                if (!screen.equals(PLAY)) return;
-                if (game.won()) { draw("Exit reached. Restart to play again."); return; }
-                boolean moved = game.move(dr, dc);
-                if (moved) hint = null;
-                draw(game.won() ? "Exit reached!" : moved ? "Keep exploring." : "No move.");
-                if (game.won()) clearDelay.restart();
+/** Tombol arah, panah keyboard, dan WASD menjalankan Action yang sama. */
+private void direction(JPanel bar, String label, char icon, int dr, int dc, String arrowKey, String letterKey) {
+    Action action = new AbstractAction(label) {
+        public void actionPerformed(ActionEvent event) {
+            if (!screen.equals(PLAY)) return;
+
+            if (game.won()) {
+                draw("Exit reached. Restart to play again.");
+                return;
             }
-        };
-        bar.add(new PixelButton(label, icon, null, TEXT, action));
-        bindKeys(action, arrowKey, arrowKey, letterKey);
-    }
+
+            boolean moved = game.move(dr, dc);
+
+            if (moved) {
+                hint = null;
+
+                if (game.won()) {
+                    SoundEffects.play("victory.wav");
+                } else {
+                    SoundEffects.play("move.wav");
+                }
+            } else {
+                SoundEffects.play("wall.wav");
+            }
+
+            draw(game.won() ? "Exit reached!" : moved ? "Keep exploring." : "No move.");
+
+            if (game.won()) clearDelay.restart();
+        }
+    };
+
+    bar.add(new PixelButton(label, icon, null, TEXT, action));
+    bindKeys(action, arrowKey, arrowKey, letterKey);
+}
+
 
     /** Mulai (ulang) permainan dari entrance. */
     void startGame() {
@@ -833,15 +853,20 @@ public final class MazeApp extends JPanel {
         }
     }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame("Maze Escape | ES234317");
-            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            frame.getContentPane().setBackground(BG);
-            frame.add(new MazeApp(new GameState(DEMO, new BfsFinder())));
-            frame.pack();
-            frame.setLocationRelativeTo(null);
-            frame.setVisible(true);
-        });
-    }
+    
+public static void main(String[] args) {
+    SwingUtilities.invokeLater(() -> {
+        JFrame frame = new JFrame("Maze Escape | ES234317");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.getContentPane().setBackground(BG);
+        frame.add(new MazeApp(new GameState(DEMO, new BfsFinder())));
+        frame.pack();
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
+
+        // Play opening sound when application starts
+        SoundEffects.play("start.wav");
+    });
+}
+
 }
