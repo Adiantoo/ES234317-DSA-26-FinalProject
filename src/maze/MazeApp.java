@@ -17,7 +17,9 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
@@ -69,6 +71,97 @@ public final class MazeApp extends JPanel {
         ".KKPPPPKK.",
         "..KK..KK..",
         "..KK..KK..",
+    };
+    // Dua frame jalan: kaki bergantian melangkah.
+    static final String[] PLAYER_WALK_A = {
+        "..KKKKKK..",
+        "..KKKKKK..",
+        ".KKKKKKKK.",
+        "..CCCCCC..",
+        "..CWCCWC..",
+        "..SSSSSS..",
+        ".KKPPPPKK.",
+        ".KKPPPPKK.",
+        ".KKPPPPKK.",
+        "..KK..KK..",
+        ".KK....KK.",
+    };
+    static final String[] PLAYER_WALK_B = {
+        "..KKKKKK..",
+        "..KKKKKK..",
+        ".KKKKKKKK.",
+        "..CCCCCC..",
+        "..CWCCWC..",
+        "..SSSSSS..",
+        ".KKPPPPKK.",
+        ".KKPPPPKK.",
+        ".KKPPPPKK.",
+        "...KKKK...",
+        "...KK.KK..",
+    };
+    // Pose memegang tiang (tangan kanan menyentuh tiang).
+    static final String[] PLAYER_GRAB = {
+        "..KKKKKK..",
+        "..KKKKKK..",
+        ".KKKKKKKK.",
+        "..CCCCCC..",
+        "..CWCCWC..",
+        "..SSSSSS.S",
+        ".KKPPPPKKS",
+        ".KKPPPPKK.",
+        ".KKPPPPKK.",
+        "...KKKK...",
+        "...KK.KK..",
+    };
+    // Pose senang: kedua tangan diangkat.
+    static final String[] PLAYER_CHEER = {
+        "S.KKKKKK.S",
+        "S.KKKKKK.S",
+        "SKKKKKKKKS",
+        ".KCCCCCCK.",
+        "..CWCCWC..",
+        "..SSSSSS..",
+        "..KPPPPK..",
+        "..KPPPPK..",
+        "..KPPPPK..",
+        "..KK..KK..",
+        ".KK....KK.",
+    };
+    // Emote nangis saat nabrak tembok (2 frame: air mata menetes).
+    // K garis, Y muka kuning, C air mata, . transparan.
+    static final String[] CRY_EMOTE_A = {
+        "....KKKKK....",
+        "..KKYYYYYKK..",
+        ".KYYYYYYYYYK.",
+        ".KYKYYYYYKYK.",
+        "KYYYKYYYKYYYK",
+        "KYKKKYYYKKKYK",
+        "KYCYYYYYYYCYK",
+        "KYCYYYYYYYCYK",
+        "KYCYYKKKYYCYK",
+        ".KCYKYYYKYCK.",
+        ".KCYYYYYYYCK.",
+        "..KKYYYYYKK..",
+        "....KKKKK....",
+        "..C.......C..",
+        ".............",
+    };
+    static final String[] CRY_EMOTE_B = {
+        "....KKKKK....",
+        "..KKYYYYYKK..",
+        ".KYYYYYYYYYK.",
+        ".KYKYYYYYKYK.",
+        "KYYYKYYYKYYYK",
+        "KYKKKYYYKKKYK",
+        "KYCYYYYYYYCYK",
+        "KYCYYYYYYYCYK",
+        "KYCYYKKKYYCYK",
+        ".KCYKYYYKYCK.",
+        ".KCYYYYYYYCK.",
+        "..KKYYYYYKK..",
+        "....KKKKK....",
+        ".............",
+        "..C.......C..",
     };
     static final String[] FLAG_SPRITE = {
         "KKWKWKW",
@@ -138,6 +231,8 @@ public final class MazeApp extends JPanel {
         actions.add(new PixelButton("Restart", PixelFont.RESTART, PINK, INK, e -> {
             game.reset();
             hint = null;
+            board.snap();
+            Sound.play(Sound.Effect.RESTART);
             draw("Restarted.");
         }));
         controls.add(arrows, BorderLayout.WEST);
@@ -158,8 +253,8 @@ public final class MazeApp extends JPanel {
         card.add(screenHolder, BorderLayout.CENTER);
         add(card, BorderLayout.CENTER);
 
-        // Setelah sampai exit, tunggu sebentar baru pindah ke layar Stage Clear.
-        clearDelay = new Timer(700, e -> showScreen(CLEAR));
+        // Setelah sampai exit, tunggu animasi tiang bendera selesai baru pindah ke layar Stage Clear.
+        clearDelay = new Timer(BoardView.WIN_TOTAL_MS + 350, e -> showScreen(CLEAR));
         clearDelay.setRepeats(false);
 
         // Enter / Spasi: mulai dari title screen, atau main lagi dari layar Stage Clear.
@@ -169,6 +264,15 @@ public final class MazeApp extends JPanel {
             }
         };
         bindKeys(confirm, "CONFIRM", "ENTER", "SPACE");
+
+        // M: nyalakan / matikan suara.
+        Action mute = new AbstractAction() {
+            public void actionPerformed(ActionEvent event) {
+                boolean on = Sound.toggle();
+                if (screen.equals(PLAY)) draw(on ? "Sound on." : "Sound off.");
+            }
+        };
+        bindKeys(mute, "MUTE", "M");
 
         showScreen(TITLE);
     }
@@ -186,47 +290,37 @@ public final class MazeApp extends JPanel {
         getActionMap().put(name, action);
     }
 
-/** Tombol arah, panah keyboard, dan WASD menjalankan Action yang sama. */
-private void direction(JPanel bar, String label, char icon, int dr, int dc, String arrowKey, String letterKey) {
-    Action action = new AbstractAction(label) {
-        public void actionPerformed(ActionEvent event) {
-            if (!screen.equals(PLAY)) return;
-
-            if (game.won()) {
-                draw("Exit reached. Restart to play again.");
-                return;
-            }
-
-            boolean moved = game.move(dr, dc);
-
-            if (moved) {
-                hint = null;
-
-                if (game.won()) {
-                    SoundEffects.play("victory.wav");
+    /** Tombol arah, panah keyboard, dan WASD menjalankan Action yang sama. */
+    private void direction(JPanel bar, String label, char icon, int dr, int dc, String arrowKey, String letterKey) {
+        Action action = new AbstractAction(label) {
+            public void actionPerformed(ActionEvent event) {
+                if (!screen.equals(PLAY)) return;
+                if (game.won()) { draw("Exit reached. Restart to play again."); return; }
+                Cell before = game.player();
+                boolean moved = game.move(dr, dc);
+                if (moved) {
+                    hint = null;
+                    board.animateMove(before, dc);
                 } else {
-                    SoundEffects.play("move.wav");
+                    board.animateBump(dr, dc);
                 }
-            } else {
-                SoundEffects.play("wall.wav");
+                if (game.won()) Sound.play(Sound.Effect.WIN);
+                else Sound.play(moved ? Sound.Effect.MOVE : Sound.Effect.BUMP);
+                draw(game.won() ? "Exit reached!" : moved ? "Keep exploring." : "No move.");
+                if (game.won()) clearDelay.restart();
             }
-
-            draw(game.won() ? "Exit reached!" : moved ? "Keep exploring." : "No move.");
-
-            if (game.won()) clearDelay.restart();
-        }
-    };
-
-    bar.add(new PixelButton(label, icon, null, TEXT, action));
-    bindKeys(action, arrowKey, arrowKey, letterKey);
-}
-
+        };
+        bar.add(new PixelButton(label, icon, null, TEXT, action));
+        bindKeys(action, arrowKey, arrowKey, letterKey);
+    }
 
     /** Mulai (ulang) permainan dari entrance. */
     void startGame() {
         clearDelay.stop();
         game.reset();
         hint = null;
+        board.snap();
+        Sound.play(Sound.Effect.START);
         draw("Guide P to E. Use the arrow keys or buttons.");
         showScreen(PLAY);
     }
@@ -271,6 +365,7 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
         try {
             List<Cell> route = game.route();
             hint = route.size() > 1 ? route.get(1) : null;
+            Sound.play(hint == null ? Sound.Effect.BUMP : Sound.Effect.HINT);
             draw(hint == null ? "No route to the exit." : "Try the tile marked +.");
         } catch (UnsupportedOperationException unfinished) {
             draw(unfinished.getMessage());
@@ -322,14 +417,25 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
     }
 
     private static void sprite(Graphics2D g2, String[] rows, float x, float y, float s) {
+        sprite(g2, rows, x, y, s, false);
+    }
+
+    /** Gambar sprite; {@code flip} = cerminkan horizontal (menghadap kiri). */
+    private static void sprite(Graphics2D g2, String[] rows, float x, float y, float s, boolean flip) {
         for (int r = 0; r < rows.length; r++) {
-            for (int c = 0; c < rows[r].length(); c++) {
-                Color color = switch (rows[r].charAt(c)) {
+            int w = rows[r].length();
+            for (int c = 0; c < w; c++) {
+                Color color = switch (rows[r].charAt(flip ? w - 1 - c : c)) {
                     case 'K' -> INK;
                     case 'C' -> CYAN;
                     case 'S' -> new Color(0xF1C38E);
                     case 'P' -> PINK;
                     case 'W' -> Color.WHITE;
+                    case 'B' -> new Color(0x54A4DE);
+                    case 'N' -> new Color(0x241E70);
+                    case 'Y' -> new Color(0xF5E128);
+                    case 'G' -> new Color(0x96989E);
+                    case 'D' -> new Color(0x46484F);
                     default -> null;
                 };
                 if (color != null) {
@@ -562,6 +668,50 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
 
     /** Papan labirin. */
     private final class BoardView extends JComponent {
+        private static final int SLIDE_MS = 170;   // lama jalan satu kotak
+        private static final int BUMP_MS = 170;    // efek mental saat nabrak
+        private static final int STEP_MS = 70;     // ganti frame kaki
+        private static final int FLASH_MS = 450;   // kotak berkedip terang saat diinjak
+        private static final int JUMP_MS = 240;    // lompat ke tiang bendera
+        private static final int POLE_MS = 700;    // meluncur turun di tiang
+        private static final int CHEER_MS = 450;   // loncat senang di bawah tiang
+        private static final int POPUP_MS = 950;   // lama emote nangis muncul
+        private static final int CELEBRATE_MS = 2600; // kembang api + tulisan SUCCESS
+        private static final int RISE_MS = 320;       // roket naik sebelum meledak
+        private static final int SPARK_MS = 850;      // lama percikan kembang api
+        static final int WIN_TOTAL_MS = SLIDE_MS + JUMP_MS + POLE_MS + CELEBRATE_MS;
+
+        // Jadwal kembang api: {jeda ms sejak perayaan mulai, posisi x (0-1), posisi y (0-1)}.
+        private static final float[][] BURSTS = {
+            {0, 0.22f, 0.30f}, {220, 0.72f, 0.24f}, {450, 0.48f, 0.18f}, {700, 0.12f, 0.50f},
+            {900, 0.88f, 0.45f}, {1150, 0.58f, 0.34f}, {1400, 0.32f, 0.20f}, {1650, 0.80f, 0.28f},
+        };
+        private static final Color[] SPARK = {ORANGE, CYAN, PINK, new Color(0xF5E128), TEAL, Color.WHITE};
+
+        private static final float SPRITE_S = 4.4f;
+        private static final float SPRITE_W = 10 * SPRITE_S;
+        private static final float SPRITE_H = 11 * SPRITE_S;
+        private static final float FEET_GAP = 14;  // jarak telapak kaki ke bawah kotak
+        private static final Color POLE = new Color(0xD6D4E0);
+
+        private float fromX;
+        private float fromY;
+        private long slideStart = -1;
+        private int bumpDr;
+        private int bumpDc;
+        private long bumpStart = -1;
+        private long winStart = -1;
+        private long popupStart = -1;
+        private int facing = 1;
+        // Kotak yang sudah diinjak beserta waktu kapan diinjak (untuk efek nyala).
+        private final Map<Cell, Long> visited = new HashMap<>();
+        private final boolean[] popped = new boolean[BURSTS.length];
+        private final Timer ticker = new Timer(16, e -> {
+            popFireworks();
+            repaint();
+            if (!busy()) ((Timer) e.getSource()).stop();
+        });
+
         @Override public Dimension getPreferredSize() {
             Maze maze = game.maze();
             int w = maze.width() * (TILE_W + GAP) - GAP + 2 * BOARD_PAD;
@@ -569,50 +719,414 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
             return new Dimension(w, h);
         }
 
+        private float cellX(Cell p) { return BOARD_PAD + p.col() * (TILE_W + GAP); }
+        private float cellY(Cell p) { return BOARD_PAD + p.row() * (TILE_H + GAP); }
+
+        private long now() { return System.currentTimeMillis(); }
+        private boolean sliding() { return slideStart >= 0 && now() - slideStart < SLIDE_MS; }
+        private boolean bumping() { return bumpStart >= 0 && now() - bumpStart < BUMP_MS; }
+        private boolean popup() { return popupStart >= 0 && now() - popupStart < POPUP_MS; }
+        private boolean winning() { return winStart >= 0 && now() - winStart < JUMP_MS + POLE_MS + CELEBRATE_MS; }
+        private long celebrateStart() { return winStart + JUMP_MS + POLE_MS; }
+
+        /** Bunyikan "dor" tiap kali satu kembang api meledak. */
+        private void popFireworks() {
+            if (winStart < 0) return;
+            for (int i = 0; i < BURSTS.length; i++) {
+                if (!popped[i] && now() >= celebrateStart() + (long) BURSTS[i][0] + RISE_MS) {
+                    popped[i] = true;
+                    Sound.play(Sound.Effect.FIREWORK);
+                }
+            }
+        }
+
+        private boolean busy() {
+            if (sliding() || bumping() || winning() || popup()) return true;
+            for (long t : visited.values()) {
+                if (now() - t < FLASH_MS) return true;
+            }
+            return false;
+        }
+
+        /** Pojok kiri atas kotak tempat player berada, termasuk animasi jalan & mental. */
+        private float[] playerTile() {
+            Cell p = game.player();
+            float x = cellX(p);
+            float y = cellY(p);
+            if (sliding()) {
+                float t = (now() - slideStart) / (float) SLIDE_MS;
+                x = fromX + (x - fromX) * t;
+                y = fromY + (y - fromY) * t;
+            }
+            if (bumping()) {
+                float t = (now() - bumpStart) / (float) BUMP_MS;
+                float push = (float) Math.sin(Math.PI * t) * 9;
+                x += bumpDc * push;
+                y += bumpDr * push;
+            }
+            return new float[] {x, y};
+        }
+
+        void animateMove(Cell from, int dc) {
+            float[] start = sliding() ? playerTile() : new float[] {cellX(from), cellY(from)};
+            fromX = start[0];
+            fromY = start[1];
+            if (dc != 0) facing = dc;
+            slideStart = now();
+            bumpStart = -1;
+            visited.put(game.player(), now() + SLIDE_MS / 2);
+            if (game.won()) {
+                winStart = now() + SLIDE_MS;
+                java.util.Arrays.fill(popped, false);
+            }
+            ticker.restart();
+        }
+
+        void animateBump(int dr, int dc) {
+            bumpDr = dr;
+            bumpDc = dc;
+            if (dc != 0) facing = dc;
+            bumpStart = now();
+            popupStart = now();
+            ticker.restart();
+        }
+
+        /** Kembali ke keadaan awal: jejak dihapus, player berdiri di start. */
+        void snap() {
+            slideStart = -1;
+            bumpStart = -1;
+            winStart = -1;
+            popupStart = -1;
+            java.util.Arrays.fill(popped, false);
+            facing = 1;
+            visited.clear();
+            visited.put(game.maze().start(), 0L);
+            ticker.stop();
+            repaint();
+        }
+
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = pixels(g);
             box(g2, 0, 0, getWidth(), getHeight(), BOARD, FRAME, 2);
             Maze maze = game.maze();
+            if (visited.isEmpty()) visited.put(maze.start(), 0L);
             for (int r = 0; r < maze.height(); r++) {
                 for (int c = 0; c < maze.width(); c++) {
-                    float x = BOARD_PAD + c * (TILE_W + GAP);
-                    float y = BOARD_PAD + r * (TILE_H + GAP);
-                    drawTile(g2, new Cell(r, c), x, y);
+                    Cell p = new Cell(r, c);
+                    drawTile(g2, p, cellX(p), cellY(p));
                 }
             }
+            drawFlagPole(g2);
+            drawPlayer(g2);
+            drawCelebration(g2);
             g2.dispose();
+        }
+
+        // ---------- tiang bendera ----------
+
+        private float poleX() { return cellX(game.maze().exit()) + 58; }
+        private float poleTop() { return Math.max(6, cellY(game.maze().exit()) - TILE_H * 0.75f); }
+        private float poleBottom() { return cellY(game.maze().exit()) + TILE_H - 8; }
+
+        /** 0 = bendera di atas tiang, 1 = bendera sudah turun ke bawah. */
+        private float flagProgress() {
+            if (!game.won()) return 0;
+            if (winStart < 0) return 1;
+            long t = now() - winStart - JUMP_MS;
+            return Math.max(0, Math.min(1, t / (float) POLE_MS));
+        }
+
+        private void drawFlagPole(Graphics2D g2) {
+            float px = poleX();
+            float top = poleTop();
+            float bottom = poleBottom();
+            g2.setColor(INK);
+            g2.fill(new Rectangle2D.Float(px - 1, top, 6, bottom - top));
+            g2.setColor(POLE);
+            g2.fill(new Rectangle2D.Float(px, top, 4, bottom - top));
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(ORANGE);
+            g2.fillOval(Math.round(px - 4), Math.round(top - 10), 12, 12);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+
+            // Bendera finish kotak-kotak hitam-putih, berkibar saat animasi finish.
+            float fs = 5f;
+            int cols = 8;
+            int rows = 6;
+            float flagH = rows * fs;
+            float fy = top + 6 + (bottom - 14 - flagH - (top + 6)) * flagProgress();
+            float fx = px + 4;
+            boolean waving = winning();
+            double phase = now() / 90.0;
+            for (int c = 0; c < cols; c++) {
+                float wave = waving ? (float) Math.sin(phase - c * 0.6) * 2.5f * (c + 1) / cols : 0;
+                float colX = fx + c * fs;
+                g2.setColor(INK);
+                g2.fill(new Rectangle2D.Float(colX, fy + wave - 1.5f, fs, flagH + 3));
+                for (int r = 0; r < rows; r++) {
+                    g2.setColor((r + c) % 2 == 0 ? Color.WHITE : INK);
+                    g2.fill(new Rectangle2D.Float(colX, fy + wave + r * fs, fs, fs));
+                }
+            }
+        }
+
+        // ---------- player ----------
+
+        private void drawPlayer(Graphics2D g2) {
+            float[] tile = playerTile();
+            float sx = tile[0] + (TILE_W - SPRITE_W) / 2f;
+            float groundY = tile[1] + TILE_H - FEET_GAP - SPRITE_H;
+            float sy = groundY;
+            String[] art = PLAYER_SPRITE;
+            boolean flip = facing < 0;
+            boolean grounded = true;
+
+            if (sliding()) {
+                boolean stepA = ((now() - slideStart) / STEP_MS) % 2 == 0;
+                art = stepA ? PLAYER_WALK_A : PLAYER_WALK_B;
+                if (stepA) sy -= 3;
+            } else if (game.won()) {
+                // Animasi finish: lompat ke tiang -> meluncur turun -> loncat senang.
+                float hugX = poleX() - SPRITE_W + 3;
+                float hugTop = poleTop() + 4;
+                float hugBottom = poleBottom() - SPRITE_H;
+                long t = winStart < 0 ? Long.MAX_VALUE : now() - winStart;
+                flip = false;
+                if (t < JUMP_MS) {
+                    float k = t / (float) JUMP_MS;
+                    sx = sx + (hugX - sx) * k;
+                    sy = groundY + (hugTop - groundY) * k - (float) Math.sin(Math.PI * k) * 26;
+                    art = PLAYER_WALK_A;
+                    grounded = false;
+                } else if (t < JUMP_MS + POLE_MS) {
+                    float k = (t - JUMP_MS) / (float) POLE_MS;
+                    float eased = k * k * (3 - 2 * k);
+                    sx = hugX;
+                    sy = hugTop + (hugBottom - hugTop) * eased;
+                    art = PLAYER_GRAB;
+                    grounded = false;
+                } else {
+                    // Loncat-loncat senang selama kembang api, lalu berdiri.
+                    long tt = t - JUMP_MS - POLE_MS;
+                    boolean partying = tt < CELEBRATE_MS - CHEER_MS;
+                    float k = partying ? (tt % CHEER_MS) / (float) CHEER_MS : 1;
+                    sx = hugX - 6;
+                    sy = hugBottom - (float) Math.sin(Math.PI * k) * 16;
+                    art = partying ? PLAYER_CHEER : PLAYER_SPRITE;
+                    grounded = !partying;
+                }
+            }
+
+            if (grounded) {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(new Color(0, 0, 0, 110));
+                g2.fillOval(Math.round(sx + SPRITE_W / 2f - 17), Math.round(sy + SPRITE_H - 3), 34, 8);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            }
+            sprite(g2, art, sx, sy, SPRITE_S, flip);
+            if (popup()) drawBumpPopup(g2, sx + SPRITE_W / 2f, sy - 8);
+        }
+
+        /** Balon ala komik berisi emote nangis yang muncul di atas kepala saat nabrak tembok. */
+        private void drawBumpPopup(Graphics2D g2, float cx, float bottom) {
+            float t = (now() - popupStart) / (float) POPUP_MS;
+            // Muncul membesar sedikit lalu normal, melayang naik, dan memudar di akhir.
+            float pop = t < 0.12f ? 0.6f + 0.55f * (t / 0.12f) : t < 0.22f ? 1.15f - 0.15f * ((t - 0.12f) / 0.1f) : 1f;
+            float rise = 14 * t;
+            float fade = t > 0.75f ? 1 - (t - 0.75f) / 0.25f : 1;
+            // Air mata gantian posisi supaya kelihatan menetes.
+            String[] face = ((now() - popupStart) / 140) % 2 == 0 ? CRY_EMOTE_A : CRY_EMOTE_B;
+            float s = Math.max(2, Math.round(3f * pop));
+            float fw = face[0].length() * s;
+            float fh = face.length * s;
+            float bw = fw + 20 * pop;
+            float bh = fh + 14 * pop;
+            float bx = Math.max(6, Math.min(getWidth() - 6 - bw, cx - bw / 2f));
+            float by = Math.max(6, bottom - bh - 8 - rise);
+
+            Graphics2D g = (Graphics2D) g2.create();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0, fade)));
+            g.setColor(Color.BLACK);
+            g.fill(new Rectangle2D.Float(bx + 4, by + 4, bw, bh));
+            box(g, bx, by, bw, bh, Color.WHITE, INK, 2.5f);
+            // Ekor balon mengarah ke kepala player.
+            float tailX = Math.max(bx + 10, Math.min(bx + bw - 22, cx - 6));
+            g.setColor(INK);
+            g.fill(new Rectangle2D.Float(tailX - 1, by + bh - 1, 14, 4));
+            g.fill(new Rectangle2D.Float(tailX + 2, by + bh + 3, 8, 4));
+            g.fill(new Rectangle2D.Float(tailX + 4, by + bh + 7, 4, 4));
+            g.setColor(Color.WHITE);
+            g.fill(new Rectangle2D.Float(tailX + 1.5f, by + bh - 2.5f, 9, 4));
+            g.fill(new Rectangle2D.Float(tailX + 4.5f, by + bh + 1.5f, 3, 4));
+            sprite(g, face, Math.round(bx + (bw - fw) / 2f), Math.round(by + (bh - fh) / 2f), s);
+            g.dispose();
+        }
+
+        // ---------- perayaan finish ----------
+
+        // Variasi acak (tetap sama tiap main) untuk kecepatan & sudut tiap percikan.
+        private static final int PARTICLES = 46;
+        private static final float[][] SPARK_RANDOM = new float[BURSTS.length * PARTICLES][3];
+        static {
+            java.util.Random rnd = new java.util.Random(2026);
+            for (float[] r : SPARK_RANDOM) {
+                r[0] = 0.62f + rnd.nextFloat() * 0.5f;   // kecepatan
+                r[1] = (rnd.nextFloat() - 0.5f) * 0.18f; // geser sudut
+                r[2] = rnd.nextFloat();                  // fase kedip
+            }
+        }
+
+        /** Titik bercahaya: inti terang + pendaran lembut. */
+        private void glowDot(Graphics2D g, float x, float y, float core, float glow, Color c, float opacity) {
+            if (opacity <= 0) return;
+            float rad = Math.max(1, glow);
+            java.awt.RadialGradientPaint paint = new java.awt.RadialGradientPaint(
+                new java.awt.geom.Point2D.Float(x, y), rad, new float[] {0f, 1f},
+                new Color[] {alpha(c, Math.round(150 * opacity)), alpha(c, 0)});
+            g.setPaint(paint);
+            g.fill(new java.awt.geom.Ellipse2D.Float(x - rad, y - rad, rad * 2, rad * 2));
+            g.setColor(alpha(mix(c, Color.WHITE, 0.55f), Math.round(255 * opacity)));
+            g.fill(new java.awt.geom.Ellipse2D.Float(x - core, y - core, core * 2, core * 2));
+        }
+
+        /** Roket naik dengan ekor api yang memudar. */
+        private void drawRocket(Graphics2D g, float tx, float ty, int h, float k, Color c) {
+            float startY = h - 8;
+            float eased = 1 - (1 - k) * (1 - k);
+            float y = startY + (ty - startY) * eased;
+            float tail = 46 * (1 - k * 0.5f);
+            g.setPaint(new GradientPaint(tx, y, alpha(mix(c, Color.WHITE, 0.6f), 230), tx, y + tail, alpha(c, 0)));
+            g.setStroke(new BasicStroke(2.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new java.awt.geom.Line2D.Float(tx, y, tx + (float) Math.sin(k * 9) * 1.5f, y + tail));
+            glowDot(g, tx, y, 2.4f, 10, c, 1);
+        }
+
+        /** Ledakan: percikan menyebar, jatuh pelan kena gravitasi, berekor, lalu berkedip dan hilang. */
+        private void drawBurst(Graphics2D g, int burst, float tx, float ty, float k, Color a, Color b) {
+            if (k < 0.18f) {
+                float f = 1 - k / 0.18f;
+                glowDot(g, tx, ty, 6 * f, 46 * f + 10, Color.WHITE, f);
+            }
+            float reach = 105 * (1 - (float) Math.pow(1 - k, 2.4));
+            float drop = 46 * k * k;
+            float fade = 1 - (float) Math.pow(k, 1.7);
+            g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            for (int p = 0; p < PARTICLES; p++) {
+                float[] r = SPARK_RANDOM[burst * PARTICLES + p];
+                double ang = 2 * Math.PI * p / PARTICLES + r[1] + burst * 0.4;
+                float dist = reach * r[0];
+                float cos = (float) Math.cos(ang);
+                float sin = (float) Math.sin(ang);
+                float x = tx + cos * dist;
+                float y = ty + sin * dist + drop * r[0];
+                // Ekor: dari posisi sedikit sebelumnya ke posisi sekarang.
+                float back = Math.min(dist, 26 * (1 - k) + 4);
+                float bx = x - cos * back;
+                float by = y - sin * back - drop * 0.15f;
+                Color c = p % 3 == 0 ? b : a;
+                float twinkle = k > 0.55f ? 0.55f + 0.45f * (float) Math.sin(k * 60 + r[2] * 6.28f) : 1;
+                float o = Math.max(0, fade * twinkle);
+                g.setPaint(new GradientPaint(bx, by, alpha(c, 0), x, y, alpha(c, Math.round(200 * o))));
+                g.draw(new java.awt.geom.Line2D.Float(bx, by, x, y));
+                glowDot(g, x, y, 1.7f, 6.5f, c, o);
+            }
+        }
+
+        /** Layar gelap tipis, kembang api, dan tulisan SUCCESS sebelum pindah ke Stage Clear. */
+        private void drawCelebration(Graphics2D g2) {
+            if (winStart < 0 || now() < celebrateStart()) return;
+            long t = now() - celebrateStart();
+            int w = getWidth();
+            int h = getHeight();
+
+            float dim = Math.min(1, t / 300f) * 0.5f;
+            g2.setColor(new Color(0, 0, 0, Math.round(255 * dim)));
+            g2.fillRect(2, 2, w - 4, h - 4);
+
+            // Kembang api halus (antialias + glow), bukan kotak piksel.
+            Graphics2D fx = (Graphics2D) g2.create();
+            fx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            fx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            for (int i = 0; i < BURSTS.length; i++) {
+                long local = t - (long) BURSTS[i][0];
+                if (local < 0) continue;
+                float tx = BURSTS[i][1] * w;
+                float ty = BURSTS[i][2] * h;
+                Color a = SPARK[i % SPARK.length];
+                Color b = SPARK[(i + 2) % SPARK.length];
+                if (local < RISE_MS) {
+                    drawRocket(fx, tx, ty, h, local / (float) RISE_MS, a);
+                } else if (local - RISE_MS <= SPARK_MS) {
+                    drawBurst(fx, i, tx, ty, (local - RISE_MS) / (float) SPARK_MS, a, b);
+                }
+            }
+            fx.dispose();
+
+            if (t > 150) {
+                float k = Math.min(1, (t - 150) / 260f);
+                float pop = k < 0.7f ? 0.4f + 0.8f * (k / 0.7f) : 1.2f - 0.2f * ((k - 0.7f) / 0.3f);
+                float s = Math.round(9 * pop * 2) / 2f;
+                String word = "Success!";
+                float tw = PixelFont.width(word, s, s);
+                float th = PixelFont.height(s);
+                float x = (w - tw) / 2f;
+                float y = h / 2f - th / 2f - 18;
+                Color main = ((t / 180) % 2 == 0) ? ORANGE : new Color(0xF5E128);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        if (dx != 0 || dy != 0) PixelFont.drawBold(g2, word, x + dx * 4, y + dy * 4, s, INK, s);
+                    }
+                }
+                PixelFont.drawBold(g2, word, x + 6, y + 7, s, mix(main, BOARD, 0.6f), s);
+                PixelFont.drawBold(g2, word, x, y, s, main, s);
+                if (k >= 1) {
+                    String sub = "Exit reached in " + game.moves() + " moves";
+                    float ss = 2;
+                    float sw = PixelFont.width(sub, ss, 2);
+                    box(g2, (w - sw) / 2f - 14, y + th + 22, sw + 28, PixelFont.height(ss) + 18, INK, CYAN, 2);
+                    PixelFont.drawBold(g2, sub, (w - sw) / 2f, y + th + 31, ss, CYAN, 2);
+                }
+            }
+        }
+
+        // ---------- kotak ----------
+
+        /** Seberapa terang kotak yang sudah diinjak (0 = belum pernah). */
+        private float litLevel(Cell p) {
+            Long t = visited.get(p);
+            if (t == null) return 0;
+            long age = now() - t;
+            if (age < 0) return 0;
+            float flash = age < FLASH_MS ? 0.45f * (1 - age / (float) FLASH_MS) : 0;
+            return 0.32f + flash;
         }
 
         private void drawTile(Graphics2D g2, Cell p, float x, float y) {
             Maze maze = game.maze();
-            boolean isPlayer = p.equals(game.player());
             boolean isExit = p.equals(maze.exit());
             boolean isStart = p.equals(maze.start());
+            float lit = litLevel(p);
 
             if (!maze.open(p)) {
                 drawWall(g2, x, y);
-            } else if (isPlayer) {
-                Color bg = isExit ? CYAN : ORANGE;
-                glow(g2, x, y, TILE_W, TILE_H, bg);
-                box(g2, x, y, TILE_W, TILE_H, bg, mix(bg, Color.WHITE, 0.45f), 2);
-                String label = isExit ? "P \u00B7 End" : isStart ? "P \u00B7 Start" : "P";
-                drawIconTile(g2, x, y, PLAYER_SPRITE, 3.6f, label, INK);
             } else if (isExit) {
                 glow(g2, x, y, TILE_W, TILE_H, CYAN);
                 box(g2, x, y, TILE_W, TILE_H, CYAN, mix(CYAN, Color.WHITE, 0.5f), 2);
-                drawIconTile(g2, x, y, FLAG_SPRITE, 4f, "E \u00B7 End", INK);
+                PixelFont.drawBold(g2, "End", x + TILE_W - 10 - PixelFont.width("End", 1.5f, 1.5f), y + TILE_H - 20, 1.5f, INK, 1.5f);
             } else if (p.equals(hint)) {
                 box(g2, x, y, TILE_W, TILE_H, alpha(CYAN, 40), null, 0);
                 dashedBox(g2, x, y, TILE_W, TILE_H, CYAN);
                 centeredText(g2, "+", x + TILE_W / 2f, y + TILE_H / 2f - 18, 3, CYAN, 0);
                 centeredText(g2, "Hint", x + TILE_W / 2f, y + TILE_H - 22, 1.5f, CYAN, 1.5f);
-            } else if (isStart) {
-                box(g2, x, y, TILE_W, TILE_H, TILE, null, 0);
-                dashedBox(g2, x, y, TILE_W, TILE_H, alpha(ORANGE, 200));
-                centeredText(g2, "S \u00B7 Start", x + TILE_W / 2f, y + (TILE_H - PixelFont.height(1.5f)) / 2f,
-                        1.5f, ORANGE, 1.5f);
             } else {
-                box(g2, x, y, TILE_W, TILE_H, TILE, TILE_LINE, 2);
+                if (lit > 0.4f) glow(g2, x, y, TILE_W, TILE_H, ORANGE);
+                Color fill = lit > 0 ? mix(TILE, ORANGE, lit) : TILE;
+                Color edge = lit > 0 ? mix(TILE_LINE, ORANGE, Math.min(1, lit + 0.3f)) : TILE_LINE;
+                box(g2, x, y, TILE_W, TILE_H, fill, edge, 2);
+                if (isStart) {
+                    dashedBox(g2, x + 4, y + 4, TILE_W - 8, TILE_H - 8, alpha(ORANGE, 220));
+                    PixelFont.drawBold(g2, "Start", x + 12, y + 12, 1.5f, ORANGE, 1.5f);
+                }
             }
         }
 
@@ -767,7 +1281,7 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
             box(g2, 30, fy, w - 60, 44, PANEL, PANEL_LINE, 2);
             float ts = 1.25f;
             float textY = fy + (44 - PixelFont.height(ts)) / 2f;
-            PixelFont.draw(g2, "Controls: Arrow keys / WASD / Buttons", 50, textY, ts, MUTED, 1.25f);
+            PixelFont.draw(g2, "Controls: Arrow keys / WASD / Buttons \u00B7 M: Sound", 50, textY, ts, MUTED, 1.25f);
             String coin = "Insert coin \u00B7 Ready player 1";
             PixelFont.draw(g2, coin, w - 50 - PixelFont.width(coin, ts, 1.25f), textY, ts, CYAN, 1.25f);
             g2.dispose();
@@ -853,20 +1367,15 @@ private void direction(JPanel bar, String label, char icon, int dr, int dc, Stri
         }
     }
 
-    
-public static void main(String[] args) {
-    SwingUtilities.invokeLater(() -> {
-        JFrame frame = new JFrame("Maze Escape | ES234317");
-        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.getContentPane().setBackground(BG);
-        frame.add(new MazeApp(new GameState(DEMO, new BfsFinder())));
-        frame.pack();
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
-
-        // Play opening sound when application starts
-        SoundEffects.play("start.wav");
-    });
-}
-
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            JFrame frame = new JFrame("Maze Escape | ES234317");
+            frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            frame.getContentPane().setBackground(BG);
+            frame.add(new MazeApp(new GameState(DEMO, new BfsFinder())));
+            frame.pack();
+            frame.setLocationRelativeTo(null);
+            frame.setVisible(true);
+        });
+    }
 }
