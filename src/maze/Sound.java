@@ -24,7 +24,8 @@ import javax.sound.sampled.SourceDataLine;
  * game tidak macet saat suara sedang bunyi.
  */
 final class Sound {
-    enum Effect { START, MOVE, BUMP, HINT, RESTART, WIN, FIREWORK }
+    enum Effect { START, MOVE, BUMP, HINT, RESTART, WIN, FIREWORK,
+        SWORD, SHIELD, LASER, HURT, BLOCK, STORM, MONSTER_DOWN, STAR, UNLOCK, GAME_OVER, SELECT }
 
     private static final float RATE = 22050f;
     private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 1, true, false);
@@ -79,6 +80,17 @@ final class Sound {
             case START -> tones(0.20f, 523, 70, 659, 70, 784, 70, 1047, 140);
             case HINT -> tones(0.18f, 1319, 60, 1760, 110);
             case RESTART -> tones(0.20f, 784, 60, 523, 90);
+            case SWORD -> tones(0.16f, 1400, 18, 1000, 18, 700, 22, 450, 30);
+            case SHIELD -> tones(0.15f, 520, 40, 780, 40, 1040, 70);
+            case LASER -> tones(0.07f, 1800, 25, 1500, 25, 1200, 30);
+            case HURT -> tones(0.22f, 300, 60, 0, 20, 220, 90, 160, 120);
+            case BLOCK -> tones(0.16f, 2093, 40, 2637, 70);
+            case STORM -> tones(0.22f, 110, 90, 82, 120, 98, 90, 73, 260);
+            case MONSTER_DOWN -> tones(0.18f, 880, 40, 660, 40, 440, 60, 330, 100);
+            case STAR -> tones(0.18f, 1568, 60, 2093, 120);
+            case UNLOCK -> tones(0.18f, 784, 80, 988, 80, 1175, 80, 1568, 220);
+            case GAME_OVER -> tones(0.2f, 392, 160, 0, 40, 330, 160, 0, 40, 262, 420);
+            case SELECT -> tones(0.14f, 988, 35, 1319, 55);
             case FIREWORK -> tones(0.14f, 1200, 22, 760, 22, 480, 30, 300, 45, 180, 70);
             case WIN -> tones(0.20f, 523, 90, 659, 90, 784, 90, 1047, 160, 0, 40, 784, 90, 1047, 320);
         };

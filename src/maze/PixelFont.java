@@ -26,6 +26,12 @@ final class PixelFont {
     static final char RESTART = '\uE001';
     static final char PLAY = '\uE002';
     static final char HOME = '\uE003';
+    static final char HEART = '\uE004';
+    static final char STAR = '\uE005';
+    static final char SWORD = '\uE006';
+    static final char SHIELD = '\uE007';
+    static final char CLOCK = '\uE008';
+    static final char LOCK = '\uE009';
 
     private static final Map<Character, String[]> GLYPHS = new HashMap<>();
 
@@ -142,6 +148,12 @@ final class PixelFont {
         g(BULB, ".###.", "#...#", "#...#", "#...#", ".#.#.", ".###.", ".###.");
         g(PLAY, "#....", "##...", "###..", "####.", "###..", "##...", "#....");
         g(HOME, "...#...", "..###..", ".#####.", "#######", ".#...#.", ".#.#.#.", ".#####.");
+        g(HEART, ".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#...");
+        g(STAR, "...#...", "..###..", "#######", ".#####.", "..###..", ".##.##.", ".#...#.");
+        g(SWORD, "..#..", "..#..", "..#..", "..#..", "#####", "..#..", "..#..");
+        g(SHIELD, "#####", "#...#", "#.#.#", "#.#.#", "#...#", ".#.#.", "..#..");
+        g(CLOCK, "..###..", ".#...#.", "#..#..#", "#..##.#", "#.....#", ".#...#.", "..###..");
+        g(LOCK, ".###.", "#...#", "#...#", "#####", "##.##", "##.##", "#####");
         g(RESTART, "..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###..");
     }
 }
